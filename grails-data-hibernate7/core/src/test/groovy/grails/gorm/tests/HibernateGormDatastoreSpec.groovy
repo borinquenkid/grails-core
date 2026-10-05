@@ -67,6 +67,15 @@ class HibernateGormDatastoreSpec extends GrailsDataTckSpec<GrailsDataHibernate7T
         ]
     }
 
+    /**
+     * Registers the domain classes like {@code manager.registerDomainClasses(...)}, and boots the datastore through the
+     * generated-domain-class path ({@code hibernate.generatedDomainClasses}): Hibernate's annotation binder binds classes
+     * generated from the GORM mapping while sessions keep persisting and loading the real domain classes.
+     */
+    void registerGeneratedDomainClasses(Class... classes) {
+        manager.registerGeneratedDomainClasses(classes)
+    }
+
     GrailsHibernatePersistentEntity createPersistentEntity(GrailsDomainBinder binder
                                                     , String className
                                                      , Map<String, Class> fieldProperties
