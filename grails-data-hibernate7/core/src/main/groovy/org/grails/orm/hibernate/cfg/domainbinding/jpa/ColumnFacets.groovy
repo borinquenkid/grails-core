@@ -24,7 +24,8 @@ import groovy.transform.CompileStatic
  * The column-level decisions the domain binder makes for one basic property: the facets that end up on a
  * Hibernate {@code Column} and that {@link GrailsDomainGenerator} writes into {@code @Column}.
  *
- * <p>{@code length}, {@code precision}, {@code scale} and {@code sqlType} are {@code null} when nothing set them.</p>
+ * <p>{@code length}, {@code precision}, {@code scale}, {@code sqlType}, {@code defaultValue}, {@code read}, {@code write}
+ * and {@code comment} are {@code null} when nothing set them.</p>
  *
  * @since 9.0
  */
@@ -38,5 +39,9 @@ record ColumnFacets(
     Integer length,
     Integer precision,
     Integer scale,
-    String sqlType) {
+    String sqlType,
+    String defaultValue,
+    String read,
+    String write,
+    String comment) {
 }
