@@ -18,6 +18,7 @@ package org.grails.orm.hibernate.query
 import groovy.transform.CompileStatic
 import jakarta.persistence.criteria.Expression
 import jakarta.persistence.criteria.From
+import jakarta.persistence.criteria.ParameterExpression
 import jakarta.persistence.criteria.Path
 
 /**
@@ -26,9 +27,7 @@ import jakarta.persistence.criteria.Path
  * {@link ExpressionResolver} receives the shared {@link AliasRegistry} and {@link JoinTracker}
  * so aliases and joins remain scoped to the current root or subquery context.
  *
- * @author walterduquedeestrada
- * @author graemerocher
- * @since 7.0.0
+ * @since 8.0
  */
 @CompileStatic
 class JpaQueryContext implements Cloneable {
@@ -36,6 +35,7 @@ class JpaQueryContext implements Cloneable {
     private final AliasRegistry aliasRegistry
     private final JoinTracker joinTracker
     private final ExpressionResolver resolver
+    private final Map<ParameterExpression<?>, Object> parameterValues = new LinkedHashMap<>()
     private JpaQueryContext parent
 
     JpaQueryContext() {
@@ -169,6 +169,30 @@ class JpaQueryContext implements Cloneable {
         }
         Expression<?> resolved = resolver.resolve(path)
         return (resolved instanceof Path) ? (Path) resolved : null
+    }
+
+    /**
+     * Records the value of a criteria parameter, to be bound once the query is created. A subquery context
+     * records it in the context of the query that contains the subquery.
+     *
+     * @param parameter the parameter used in the criteria query
+     * @param value the value to bind to the parameter
+     */
+    void bindParameter(ParameterExpression<?> parameter, Object value) {
+        if (parent != null) {
+            parent.bindParameter(parameter, value)
+        } else {
+            parameterValues.put(parameter, value)
+        }
+    }
+
+    /**
+     * Returns the values of the criteria parameters recorded for the query, in the order they were recorded.
+     *
+     * @return the value of each parameter
+     */
+    Map<ParameterExpression<?>, Object> getParameterValues() {
+        return parent != null ? parent.getParameterValues() : Collections.unmodifiableMap(parameterValues)
     }
 
     @Override

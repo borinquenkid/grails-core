@@ -25,7 +25,6 @@ import java.sql.SQLException
 import javax.sql.DataSource
 
 import groovy.transform.CompileStatic
-import jakarta.persistence.LockModeType
 import jakarta.persistence.PersistenceException
 import jakarta.persistence.criteria.CriteriaBuilder
 import jakarta.persistence.criteria.CriteriaQuery
@@ -527,7 +526,7 @@ class GrailsHibernateTemplate implements IHibernateTemplate {
     void lock(Object entity, LockMode lockMode) throws DataAccessException {
         doExecute(
                 { Session session ->
-                    session.lock(entity, LockModeType.PESSIMISTIC_WRITE)
+                    session.lock(entity, lockMode)
                     return null
                 },
                 true)
