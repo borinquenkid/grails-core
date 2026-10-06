@@ -32,6 +32,7 @@ import org.bson.Document
  * @see MongoDatastore#findMissingIndexes()
  */
 @CompileStatic
+@SuppressWarnings(['ClassStartsWithBlankLine', 'Indentation'])
 record MissingIndex(String database, String collection, String domainClass, Document key, Document options) {
 
 }

@@ -1089,6 +1089,7 @@ class MongoDatastore extends AbstractDatastore implements MappingContext.Listene
         return collections
     }
 
+    @SuppressWarnings('Indentation')
     private static record CollectionDeclarations(com.mongodb.client.MongoCollection<Document> collection,
                                                  List<EntityDeclaration> declarations) {
 

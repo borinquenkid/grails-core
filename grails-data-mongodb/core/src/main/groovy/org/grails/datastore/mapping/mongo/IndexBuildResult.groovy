@@ -37,6 +37,7 @@ import groovy.transform.CompileStatic
  * @see MongoDatastore#buildIndexAsync()
  */
 @CompileStatic
+@SuppressWarnings(['ClassStartsWithBlankLine', 'Indentation'])
 record IndexBuildResult(String database, int domainClasses, int created, int recreated, int alreadyPresent,
                                int unclassified, int failures, long elapsedMillis) {
 

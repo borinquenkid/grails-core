@@ -33,6 +33,7 @@ import org.bson.Document
  * @see MongoDatastore#dropUndeclaredIndexes()
  */
 @CompileStatic
+@SuppressWarnings(['ClassStartsWithBlankLine', 'Indentation'])
 record UndeclaredIndex(String database, String collection, String name, Document key, Document definition) {
 
 }
