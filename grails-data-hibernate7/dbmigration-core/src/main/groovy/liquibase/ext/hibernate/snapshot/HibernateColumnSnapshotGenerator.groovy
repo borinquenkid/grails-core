@@ -4,6 +4,7 @@ import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 import groovy.transform.CompileStatic
+import jakarta.persistence.GenerationType
 import liquibase.Scope
 import liquibase.datatype.DataTypeFactory
 import liquibase.datatype.core.UnknownType
@@ -21,15 +22,12 @@ import liquibase.structure.core.Relation
 import liquibase.structure.core.Table
 import liquibase.util.SqlUtil
 import liquibase.util.StringUtil
-import org.hibernate.boot.model.relational.Database
-import org.hibernate.boot.model.relational.SqlStringGenerationContext
-import org.hibernate.boot.model.relational.internal.SqlStringGenerationContextImpl
-import org.hibernate.boot.spi.MetadataBuildingContext
 import org.hibernate.boot.spi.MetadataImplementor
 import org.hibernate.dialect.Dialect
 import org.hibernate.dialect.PostgreSQLDialect
 import org.hibernate.generator.Generator
 import org.hibernate.id.IdentityGenerator
+import org.hibernate.id.NativeGenerator
 import org.hibernate.id.enhanced.DatabaseStructure
 import org.hibernate.id.enhanced.SequenceStyleGenerator
 import org.hibernate.mapping.GeneratorSettings
@@ -161,6 +159,7 @@ class HibernateColumnSnapshotGenerator extends HibernateSnapshotGenerator {
                     for (org.hibernate.mapping.Column pkColumn : hibernatePrimaryKey.getColumns()) {
                         if (pkColumn.getName().equalsIgnoreCase(hibernateColumn.getName())) {
                             isPrimaryKeyColumn = true
+                            column.setNullable(false)
                             break
                         }
                     }
@@ -171,30 +170,34 @@ class HibernateColumnSnapshotGenerator extends HibernateSnapshotGenerator {
 
                         if (persistentClass != null) {
                             RootClass rootClass = persistentClass.getRootClass()
-                            GeneratorSettings generatorSettings = createGeneratorSettings(simpleValue)
-                            Generator generator = simpleValue.createGenerator(dialect, rootClass, null, generatorSettings)
+                            def identifierProperty = rootClass.getIdentifierProperty()
 
-                            if (generator != null) {
-                                boolean isAutoIncrement = false
+                            if (IdentifierGeneratorSupport.hasGenerationIntent(simpleValue)) {
+                                GeneratorSettings generatorSettings = IdentifierGeneratorSupport.createGeneratorSettings(simpleValue)
+                                Generator generator = simpleValue.createGenerator(
+                                        dialect, rootClass, identifierProperty, generatorSettings)
 
-                                if (generator instanceof IdentityGenerator) {
-                                    isAutoIncrement = true
-                                } else if (generator instanceof SequenceStyleGenerator) {
-                                    SequenceStyleGenerator seqGen = (SequenceStyleGenerator) generator
-                                    if (PostgreSQLDialect.isAssignableFrom(dialect.getClass())) {
-                                        String sequenceName =
-                                                resolveSequenceName(seqGen, hibernateTable, hibernateColumn)
-                                        column.setDefaultValue(
-                                                new DatabaseFunction("nextval('" + sequenceName + "'::regclass)"))
-                                    } else if (database.supportsAutoIncrement()) {
+                                if (generator != null) {
+                                    boolean isAutoIncrement = false
+
+                                    // IDENTITY maps to a database-native auto-increment column. SEQUENCE and TABLE
+                                    // are separate generator objects and are not auto-increment in Liquibase.
+                                    if (generator instanceof IdentityGenerator) {
                                         isAutoIncrement = true
+                                    } else if (generator instanceof SequenceStyleGenerator) {
+                                        isAutoIncrement = handleSequenceGenerator(
+                                                (SequenceStyleGenerator) generator, dialect, database, column,
+                                                hibernateTable, hibernateColumn)
+                                    } else if (generator instanceof NativeGenerator) {
+                                        isAutoIncrement = handleNativeGenerator(
+                                                (NativeGenerator) generator, dialect, database, column,
+                                                hibernateTable, hibernateColumn)
+                                    }
+
+                                    if (isAutoIncrement && database.supportsAutoIncrement()) {
+                                        column.setAutoIncrementInformation(new Column.AutoIncrementInformation())
                                     }
                                 }
-
-                                if (isAutoIncrement && database.supportsAutoIncrement()) {
-                                    column.setAutoIncrementInformation(new Column.AutoIncrementInformation())
-                                }
-                                column.setNullable(false)
                             }
                         }
                     }
@@ -283,27 +286,44 @@ class HibernateColumnSnapshotGenerator extends HibernateSnapshotGenerator {
         return null
     }
 
-    private GeneratorSettings createGeneratorSettings(SimpleValue simpleValue) {
-        MetadataBuildingContext buildingContext = simpleValue.getBuildingContext()
-        return new GeneratorSettings() {
+    private boolean handleSequenceGenerator(
+            SequenceStyleGenerator seqGen,
+            Dialect dialect,
+            HibernateDatabase database,
+            Column column,
+            org.hibernate.mapping.Table hibernateTable,
+            org.hibernate.mapping.Column hibernateColumn) {
+        DatabaseStructure structure = seqGen.getDatabaseStructure()
+        if (structure == null || !structure.isPhysicalSequence()) {
+            return false
+        }
+        if (PostgreSQLDialect.isAssignableFrom(dialect.getClass())) {
+            String sequenceName = resolveSequenceName(seqGen, hibernateTable, hibernateColumn)
+            column.setDefaultValue(new DatabaseFunction("nextval('" + sequenceName + "'::regclass)"))
+            return false
+        }
+        return false
+    }
 
-            @Override
-            String getDefaultCatalog() {
-                return null
-            }
-
-            @Override
-            String getDefaultSchema() {
-                return null
-            }
-
-            @Override
-            SqlStringGenerationContext getSqlStringGenerationContext() {
-                Database db = buildingContext.getMetadataCollector().getDatabase()
-                return SqlStringGenerationContextImpl.fromExplicit(
-                        db.getJdbcEnvironment(), db, getDefaultCatalog(), getDefaultSchema())
-            }
-
+    private boolean handleNativeGenerator(
+            NativeGenerator nativeGen,
+            Dialect dialect,
+            HibernateDatabase database,
+            Column column,
+            org.hibernate.mapping.Table hibernateTable,
+            org.hibernate.mapping.Column hibernateColumn) {
+        switch (nativeGen.getGenerationType()) {
+            case GenerationType.IDENTITY:
+                return true
+            case GenerationType.SEQUENCE:
+                Object delegate = IdentifierGeneratorSupport.nativeDelegate(nativeGen)
+                if (delegate instanceof SequenceStyleGenerator) {
+                    return handleSequenceGenerator(
+                            (SequenceStyleGenerator) delegate, dialect, database, column, hibernateTable, hibernateColumn)
+                }
+                return false
+            default:
+                return false
         }
     }
 
@@ -312,6 +332,9 @@ class HibernateColumnSnapshotGenerator extends HibernateSnapshotGenerator {
             org.hibernate.mapping.Table hibernateTable,
             org.hibernate.mapping.Column hibernateColumn) {
         DatabaseStructure structure = seqGen.getDatabaseStructure()
+        if (structure == null) {
+            return null
+        }
         if (structure.getPhysicalName() != null) {
             return structure.getPhysicalName().render()
         }
